@@ -244,39 +244,55 @@
     if (parent) parent.appendChild(el);
     return el;
   }
-  // Draws incline as a stepped hill (top) and speed as a strip (bottom). Returns a progress setter.
+  // Draws incline as a stepped hill (top) and speed as a strip (bottom), sized to the element in real pixels
+  // so text never stretches. Redraws itself when the element changes size. Returns a progress setter.
+  const drawnPlans = new Map();
+  const resizeObs = window.ResizeObserver ? new ResizeObserver(entries => entries.forEach(en => {
+    const svg = en.target, plan = drawnPlans.get(svg);
+    if (!plan) return;
+    const p = drawProfile(svg, plan);
+    if (svg.id === 'runSvg' && run.prof) { run.prof = p; p.set(run.elapsed); }
+  })) : null;
   function drawProfile(svg, plan) {
+    if (resizeObs && !drawnPlans.has(svg)) resizeObs.observe(svg);
+    drawnPlans.set(svg, plan);
     svg.innerHTML = '';
+    const W = svg.clientWidth || 1000, H = svg.clientHeight || 240;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const T = Plan.totalSec(plan);
     if (!T) return { set() {} };
+    const fs = Math.round(Math.max(13, Math.min(26, H * 0.06)));
+    const stripH = Math.max(24, Math.round(H * 0.11)), stripY = H - stripH;
+    const top = fs + 10, bottom = stripY - 10;
     const incs = plan.segs.map(s => s.inc), spds = plan.segs.map(s => s.spd);
     const lo = Math.min(0, ...incs), hi = Math.max(15, ...incs);
-    const top = 8, bottom = 182, y = v => top + (hi - v) / (hi - lo) * (bottom - top), zy = y(0);
+    const y = v => top + (hi - v) / (hi - lo) * (bottom - top), zy = y(0);
     const sLo = Math.min(...spds), sHi = Math.max(...spds);
     const clipId = svg.id + 'Clip';
     const clip = svgEl('clipPath', { id: clipId }, svgEl('defs', {}, svg));
-    const clipRect = svgEl('rect', { x: 0, y: 0, width: 0, height: 240 }, clip);
-    svgEl('line', { x1: 0, x2: 1000, y1: y(15), y2: y(15), stroke: '#8d99a9', 'stroke-width': 1, 'stroke-dasharray': '6 6', opacity: 0.5 }, svg);
+    const clipRect = svgEl('rect', { x: 0, y: 0, width: 0, height: H }, clip);
+    svgEl('line', { x1: 0, x2: W, y1: y(15), y2: y(15), stroke: '#8d99a9', 'stroke-width': 1, 'stroke-dasharray': '6 6', opacity: 0.5 }, svg);
     const future = svgEl('g', { fill: '#1D9E75', 'fill-opacity': 0.28 }, svg);
-    const done = svgEl('g', { fill: '#1D9E75', 'fill-opacity': 0.85, 'clip-path': `url(#${clipId})` }, svg);
+    const done = svgEl('g', { fill: '#1D9E75', 'fill-opacity': 0.9, 'clip-path': `url(#${clipId})` }, svg);
+    const text = (x, yy, str, size) => { const t = svgEl('text', { x, y: yy, 'text-anchor': 'middle', 'font-size': size, 'font-weight': 600, fill: '#e8ecf1' }, svg); t.textContent = str; };
     let t = 0;
-    plan.segs.forEach(s => {
-      const x = t / T * 1000, w = Math.max(s.dur / T * 1000 - 1, 0.5), vy = y(s.inc);
-      const r = { x, width: w, y: Math.min(vy, zy), height: Math.max(Math.abs(vy - zy), 2) };
+    plan.segs.forEach((s, i) => {
+      const x = t / T * W, w = Math.max(s.dur / T * W - 1.5, 0.5), vy = y(s.inc);
+      const r = { x, width: w, y: Math.min(vy, zy), height: Math.max(Math.abs(vy - zy), 2), rx: 2 };
       svgEl('rect', r, future); svgEl('rect', r, done);
-      const op = sHi > sLo ? 0.25 + 0.65 * (s.spd - sLo) / (sHi - sLo) : 0.55;
-      svgEl('rect', { x, width: w, y: 196, height: 30, rx: 3, fill: '#EF9F27', 'fill-opacity': op }, svg);
-      if (w > 70) {
-        const tx = svgEl('text', { x: x + w / 2, y: 217, 'text-anchor': 'middle', 'font-size': 20, fill: '#e8ecf1' }, svg);
-        tx.textContent = s.spd.toFixed(1);
-      }
+      const op = sHi > sLo ? 0.3 + 0.6 * (s.spd - sLo) / (sHi - sLo) : 0.55;
+      svgEl('rect', { x, width: w, y: stripY, height: stripH, rx: 3, fill: '#EF9F27', 'fill-opacity': op }, svg);
+      const prev = plan.segs[i - 1];
+      // Label a value only where it changes, and only if there is room.
+      if ((!prev || prev.inc !== s.inc) && w >= fs * 1.6) text(x + w / 2, Math.min(vy, zy) - 6, s.inc, fs);
+      if ((!prev || prev.spd !== s.spd) && w >= fs * 2.2) text(x + w / 2, stripY + stripH / 2 + fs * 0.36, s.spd.toFixed(1), fs);
       t += s.dur;
     });
-    svgEl('line', { x1: 0, x2: 1000, y1: zy, y2: zy, stroke: '#8d99a9', 'stroke-width': 1.5 }, svg);
-    const now = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: 230, stroke: '#ffffff', 'stroke-width': 3, opacity: 0 }, svg);
+    svgEl('line', { x1: 0, x2: W, y1: zy, y2: zy, stroke: '#8d99a9', 'stroke-width': 1.5 }, svg);
+    const now = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: H, stroke: '#ffffff', 'stroke-width': 3, opacity: 0 }, svg);
     return {
       set(sec) {
-        const x = Math.min(1000, sec / T * 1000);
+        const x = Math.min(W, sec / T * W);
         clipRect.setAttribute('width', x);
         now.setAttribute('x1', x); now.setAttribute('x2', x); now.setAttribute('opacity', 1);
       },
@@ -306,7 +322,11 @@
   const run = { state: 'idle', plan: null, elapsed: 0, last: 0, idx: -1, timer: null, prof: null, samples: [], startedAt: null, finishedAt: null, distStart: null, lastBeepSec: null, sampleClock: 0 };
   function currentSeg() { return run.plan && run.idx >= 0 ? run.plan.segs[run.idx] : null; }
 
-  function show(id) { ['setup', 'run', 'done'].forEach(s => $(s).classList.toggle('hidden', s !== id)); window.scrollTo(0, 0); }
+  function show(id) {
+    ['setup', 'run', 'done'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+    if (id !== 'run') document.body.classList.remove('running');
+    window.scrollTo(0, 0);
+  }
 
   function setView() {
     const s = run.state;
@@ -314,6 +334,9 @@
     $('active').classList.toggle('hidden', !(s === 'running' || s === 'paused'));
     $('pausedPanel').classList.toggle('hidden', s !== 'paused');
     $('manualCtl').classList.toggle('hidden', !(s === 'running' && !Treadmill.connected));
+    const active = s === 'running' || s === 'paused';
+    document.body.classList.toggle('running', active);
+    if (active && run.plan) { run.prof = drawProfile($('runSvg'), run.plan); run.prof.set(run.elapsed); }
   }
 
   // The clock card cycles through three views on tap; the choice is remembered.
@@ -348,11 +371,11 @@
     const st = Plan.stats(plan);
     $('rdName').textContent = plan.name;
     $('rdStats').textContent = `${fmt(st.total)} · ${st.segments} segments · avg incline ${st.avgInc}` + (Treadmill.connected ? '' : ' · not connected, timer only');
+    $('runMsg').textContent = '';
+    setView(); show('run'); keepAwake();
     drawProfile($('rdSvg'), plan);
     run.prof = drawProfile($('runSvg'), plan);
     run.prof.set(0);
-    $('runMsg').textContent = '';
-    setView(); show('run'); keepAwake();
     if (Treadmill.connected) Treadmill.setIncline(plan.segs[0].inc);  // pre-set the first incline while stopped
     else log('Not connected: the workout will run as a timer only', 'note');
   };

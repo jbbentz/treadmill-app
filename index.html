@@ -65,6 +65,24 @@
   #log { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; max-height:240px; overflow:auto; white-space:pre-wrap; color:#c4ccd6; margin-top:8px; }
   .ok { color:var(--good); } .err { color:var(--bad); } .note { color:var(--warn); }
   input[type=range] { padding:0; }
+  #pvSvg, #rdSvg { height:200px; }
+  /* Workout in progress: fill the screen, graph takes whatever is left */
+  body.running { padding:10px 10px 8px; height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  body.running header { margin-bottom:8px; }
+  body.running #logCard { display:none; }
+  body.running #run, body.running #active { flex:1; min-height:0; display:flex; flex-direction:column; }
+  body.running .run-grid { gap:8px; margin-bottom:8px; }
+  body.running .stat { padding:10px 14px; }
+  body.running .big { font-size:min(19vw, 11vh); }
+  body.running .stat .sub { font-size:min(5.5vw, 3vh); }
+  body.running .label { font-size:min(3.8vw, 2vh); }
+  #graphCard { flex:1; min-height:180px; padding:6px; margin-bottom:0; display:flex; }
+  #runSvg { width:100%; height:100%; }
+  #pausedPanel, #manualCtl { margin-top:8px; }
+  @media (min-width: 820px) {
+    body.running .big { font-size:min(9vw, 15vh); }
+    body.running .stat .sub { font-size:min(2.6vw, 3.5vh); }
+  }
 </style>
 </head>
 <body>
@@ -140,7 +158,7 @@
     <div class="row" style="justify-content:space-between">
       <span class="label">Preview</span><span id="pvStats" class="muted"></span>
     </div>
-    <svg id="pvSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
+    <svg id="pvSvg" class="profile"></svg>
   </div>
   <button id="btnLoad" class="primary" style="width:100%; padding:16px">Load workout</button>
 </section>
@@ -151,7 +169,7 @@
     <div class="card">
       <div style="font-size:22px; font-weight:700" id="rdName"></div>
       <div class="muted" id="rdStats" style="margin-bottom:8px"></div>
-      <svg id="rdSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
+      <svg id="rdSvg" class="profile"></svg>
     </div>
     <button id="btnStart" class="primary" style="width:100%; padding:24px; font-size:24px">Start</button>
     <label class="muted" style="display:flex; align-items:center; gap:8px; margin-top:12px"><input id="autoStop" type="checkbox" style="width:auto" checked> Stop the belt when the workout ends</label>
@@ -164,8 +182,8 @@
       <div class="stat" id="spdCard"><div class="label">Speed (mph)</div><div class="big" id="rSpd">–</div><div class="sub" id="rSpdSub"></div></div>
       <div class="stat" id="clockCard" style="cursor:pointer"><div class="label" id="clockLabel"></div><div class="big" id="rClock">–</div><div class="sub" id="rClockSub"></div></div>
     </div>
-    <div class="card" style="padding:10px 12px">
-      <svg id="runSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
+    <div id="graphCard" class="card">
+      <svg id="runSvg" class="profile"></svg>
     </div>
     <div id="pausedPanel" class="card hidden">
       <div id="pausedMsg" style="font-size:18px; margin-bottom:10px">Paused</div>
@@ -197,7 +215,7 @@
   <div id="copyMsg" class="muted" style="margin-top:6px"></div>
 </section>
 
-<details class="card" style="margin-top:16px">
+<details id="logCard" class="card" style="margin-top:16px">
   <summary>Log</summary>
   <div class="row" style="margin-top:8px"><button class="small" id="btnCopyLog">Copy log</button><span id="logMsg" class="muted"></span></div>
   <div id="log"></div>
