@@ -52,12 +52,14 @@
   .stat.off { background:rgba(245,184,74,.14); color:var(--warn); }
   .seg-name { font-size:clamp(15px, 2.4vw, 22px); color:var(--dim); }
   .clock { font-size:clamp(30px, 6vw, 64px); font-weight:700; font-variant-numeric:tabular-nums; }
-  #nextBar { border-radius:12px; padding:12px 14px; background:var(--card2); display:flex; justify-content:space-between; align-items:center; font-size:clamp(16px, 2.6vw, 26px); }
-  #nextBar.soon { background:rgba(245,184,74,.18); color:var(--warn); }
+  .stat.soon { background:rgba(63,167,255,.16); color:var(--accent); }
+  .stat .sub { font-size:clamp(14px, 2.2vw, 22px); opacity:.85; min-height:1.3em; }
+  #clockCard { grid-column:1 / -1; }
   #countdown { position:fixed; inset:0; background:rgba(0,0,0,.82); display:flex; align-items:center; justify-content:center; font-size:30vmin; font-weight:800; z-index:10; }
   .run-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:10px; }
   @media (min-width: 820px) {
     .run-grid { grid-template-columns: 1fr 1fr 1fr; }
+    #clockCard { grid-column:auto; }
   }
   details summary { cursor:pointer; color:var(--dim); }
   #log { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; max-height:240px; overflow:auto; white-space:pre-wrap; color:#c4ccd6; margin-top:8px; }
@@ -145,30 +147,36 @@
 
 <!-- ============ RUN ============ -->
 <section id="run" class="hidden">
-  <div class="row" style="justify-content:space-between; margin-bottom:8px">
-    <span id="rName" class="seg-name"></span>
-    <span id="rSeg" class="seg-name"></span>
+  <div id="ready">
+    <div class="card">
+      <div style="font-size:22px; font-weight:700" id="rdName"></div>
+      <div class="muted" id="rdStats" style="margin-bottom:8px"></div>
+      <svg id="rdSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
+    </div>
+    <button id="btnStart" class="primary" style="width:100%; padding:24px; font-size:24px">Start</button>
+    <label class="muted" style="display:flex; align-items:center; gap:8px; margin-top:12px"><input id="autoStop" type="checkbox" style="width:auto" checked> Stop the belt when the workout ends</label>
+    <button id="btnBack" class="small" style="margin-top:12px">Back to setup</button>
   </div>
-  <div class="run-grid">
-    <div class="stat"><div class="label">Incline</div><div class="big" id="rInc">–</div><div class="muted" id="rIncTarget"></div></div>
-    <div class="stat" id="spdCard"><div class="label">Speed (mph)</div><div class="big" id="rSpd">–</div><div id="rSpdTarget" class="muted"></div></div>
-    <div class="stat"><div class="label">Segment left</div><div class="clock" id="rSegLeft">–</div><div class="muted" id="rTotals"></div></div>
+
+  <div id="active" class="hidden">
+    <div class="run-grid">
+      <div class="stat"><div class="label">Incline</div><div class="big" id="rInc">–</div><div class="sub" id="rIncSub"></div></div>
+      <div class="stat" id="spdCard"><div class="label">Speed (mph)</div><div class="big" id="rSpd">–</div><div class="sub" id="rSpdSub"></div></div>
+      <div class="stat" id="clockCard" style="cursor:pointer"><div class="label" id="clockLabel"></div><div class="big" id="rClock">–</div><div class="sub" id="rClockSub"></div></div>
+    </div>
+    <div class="card" style="padding:10px 12px">
+      <svg id="runSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
+    </div>
+    <div id="pausedPanel" class="card hidden">
+      <div id="pausedMsg" style="font-size:18px; margin-bottom:10px">Paused</div>
+      <div class="row">
+        <button id="btnResume" class="primary" style="flex:1; padding:18px">Resume</button>
+        <button id="btnEndWorkout" style="flex:1; padding:18px">End workout</button>
+      </div>
+    </div>
+    <div id="manualCtl" class="row hidden"><button id="btnManualPause" class="small">Pause timer</button><span class="muted">Not connected: timer only</span></div>
+    <div id="runMsg" class="err-text" style="margin-top:8px"></div>
   </div>
-  <div class="card" style="padding:10px 12px">
-    <svg id="runSvg" class="profile" viewBox="0 0 1000 240" preserveAspectRatio="none"></svg>
-  </div>
-  <div id="nextBar" style="margin-bottom:12px"><span id="nextText">–</span><span id="nextIn"></span></div>
-  <div class="row">
-    <button id="btnStart" class="primary" style="flex:2; padding:18px">Start</button>
-    <button id="btnPause" class="hidden" style="flex:2; padding:18px">Pause</button>
-    <button id="btnSkip" style="flex:1; padding:18px">Skip</button>
-    <button id="btnEnd" class="danger" style="flex:1; padding:18px">End</button>
-  </div>
-  <div id="runMsg" class="err-text" style="margin-top:8px"></div>
-  <div class="row" style="margin-top:6px">
-    <label class="muted" style="display:flex; align-items:center; gap:8px"><input id="autoStop" type="checkbox" style="width:auto" checked> Stop the belt when the workout ends</label>
-  </div>
-  <button id="btnBack" class="small" style="margin-top:10px">Back to setup</button>
 </section>
 
 <!-- ============ DONE ============ -->

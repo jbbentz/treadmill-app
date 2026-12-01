@@ -44,6 +44,7 @@
     $('connPill').textContent = on ? 'Connected' : 'Not connected';
     $('connPill').className = 'pill' + (on ? ' on' : '');
     $('btnConnect').textContent = on ? 'Disconnect' : 'Connect';
+    if (run.plan) setView();
     if (on && reconnected && run.state === 'running') {
       const seg = currentSeg();
       if (seg) Treadmill.setIncline(seg.inc);  // re-apply after a dropped link
@@ -307,28 +308,54 @@
 
   function show(id) { ['setup', 'run', 'done'].forEach(s => $(s).classList.toggle('hidden', s !== id)); window.scrollTo(0, 0); }
 
+  function setView() {
+    const s = run.state;
+    $('ready').classList.toggle('hidden', s !== 'ready');
+    $('active').classList.toggle('hidden', !(s === 'running' || s === 'paused'));
+    $('pausedPanel').classList.toggle('hidden', s !== 'paused');
+    $('manualCtl').classList.toggle('hidden', !(s === 'running' && !Treadmill.connected));
+  }
+
+  // The clock card cycles through three views on tap; the choice is remembered.
+  const CLOCK_MODES = [
+    { k: 'next', label: 'Next change' },
+    { k: 'interval', label: 'Interval left' },
+    { k: 'total', label: 'Workout left' },
+  ];
+  let clockMode = store.get('clockMode', 'next');
+  $('clockCard').onclick = () => {
+    const i = CLOCK_MODES.findIndex(m => m.k === clockMode);
+    clockMode = CLOCK_MODES[(i + 1) % CLOCK_MODES.length].k;
+    store.set('clockMode', clockMode);
+    if (run.plan) paintRun();
+  };
+
+  // When the next segment with a different incline or speed starts, and what it is.
+  function nextChange(idx) {
+    const segs = run.plan.segs, cur = segs[idx];
+    let t = 0;
+    for (let i = 0; i < segs.length; i++) {
+      if (i > idx && (segs[i].inc !== cur.inc || segs[i].spd !== cur.spd)) return { at: t, seg: segs[i] };
+      t += segs[i].dur;
+    }
+    return null;
+  }
+
   $('btnLoad').onclick = () => {
     const plan = buildPlan();
     if (!plan.segs.length) { alert('This workout has no segments. Check the settings.'); return; }
-    run.plan = plan; run.state = 'ready'; run.elapsed = 0; run.idx = -1; run.samples = []; run.startedAt = null; run.finishedAt = null;
-    $('rName').textContent = plan.name;
+    Object.assign(run, { plan, state: 'ready', elapsed: 0, idx: -1, samples: [], startedAt: null, finishedAt: null, lastBeepSec: null, sampleClock: 0 });
+    const st = Plan.stats(plan);
+    $('rdName').textContent = plan.name;
+    $('rdStats').textContent = `${fmt(st.total)} · ${st.segments} segments · avg incline ${st.avgInc}` + (Treadmill.connected ? '' : ' · not connected, timer only');
+    drawProfile($('rdSvg'), plan);
     run.prof = drawProfile($('runSvg'), plan);
     run.prof.set(0);
-    setButtons();
-    paintRun();
-    show('run');
-    keepAwake();
+    $('runMsg').textContent = '';
+    setView(); show('run'); keepAwake();
     if (Treadmill.connected) Treadmill.setIncline(plan.segs[0].inc);  // pre-set the first incline while stopped
     else log('Not connected: the workout will run as a timer only', 'note');
   };
-
-  function setButtons() {
-    const s = run.state;
-    $('btnStart').classList.toggle('hidden', s === 'running');
-    $('btnStart').textContent = s === 'paused' ? 'Resume' : 'Start';
-    $('btnPause').classList.toggle('hidden', s !== 'running');
-    $('btnBack').classList.toggle('hidden', s === 'running' || s === 'paused');
-  }
 
   function countdown(n, done) {
     const el = $('countdown'); el.classList.remove('hidden');
@@ -340,7 +367,7 @@
     stepFn(n);
   }
 
-  $('btnStart').onclick = () => {
+  function startOrResume() {
     $('runMsg').textContent = '';
     const resuming = run.state === 'paused';
     countdown(3, () => {
@@ -348,42 +375,30 @@
       if (!resuming) { run.startedAt = new Date(); run.distStart = Treadmill.live.dist; }
       beginTicking();
     });
-  };
+  }
+  $('btnStart').onclick = startOrResume;
+  $('btnResume').onclick = startOrResume;
+  $('btnEndWorkout').onclick = () => finish();
+  $('btnManualPause').onclick = () => pause('Timer paused');
+  $('btnBack').onclick = () => { run.state = 'idle'; show('setup'); };
   Treadmill.onStartRefused = () => { $('runMsg').textContent = 'The treadmill would not start the belt. Press Start on the console; the workout keeps running.'; };
 
   function beginTicking() {
-    run.state = 'running'; run.last = performance.now(); setButtons();
+    run.state = 'running'; run.last = performance.now(); setView();
     clearInterval(run.timer); run.timer = setInterval(tick, 200);
     tick();
   }
-  function pause(sendToBelt) {
+  function pause(msg) {
     if (run.state !== 'running') return;
     tick();
-    run.state = 'paused'; clearInterval(run.timer); setButtons();
-    if (sendToBelt && Treadmill.connected) Treadmill.pause();
-    $('runMsg').textContent = 'Paused';
+    run.state = 'paused'; clearInterval(run.timer); setView();
+    $('pausedMsg').textContent = msg || 'Paused';
   }
-  $('btnPause').onclick = () => pause(true);
 
-  $('btnSkip').onclick = () => {
-    if (!run.plan || run.state === 'idle') return;
-    const a = Plan.at(run.plan, run.elapsed);
-    if (!a) return;
-    run.elapsed = a.end; run.last = performance.now();
-    if (run.state !== 'running') { const b = Plan.at(run.plan, run.elapsed); if (b) enterSeg(b.idx); paintRun(); run.prof.set(run.elapsed); }
-    else tick();
-  };
-  $('btnEnd').onclick = () => {
-    if (run.state === 'ready') { show('setup'); run.state = 'idle'; return; }
-    if (!confirm('End the workout now?')) return;
-    finish();
-  };
-  $('btnBack').onclick = () => { clearInterval(run.timer); run.state = 'idle'; show('setup'); };
-
-  // Follow the console: if you stop or start the belt there, the timer follows.
+  // Follow the console: stopping the belt there pauses the workout; starting it again resumes.
   Treadmill.onStatus = op => {
-    if ((op === 0x02 || op === 0x03) && run.state === 'running') { pause(false); $('runMsg').textContent = 'Belt stopped at the console. Tap Resume, or press Start on the console.'; }
-    if (op === 0x04 && run.state === 'paused') { $('runMsg').textContent = ''; beginTicking(); }
+    if ((op === 0x02 || op === 0x03) && run.state === 'running') pause('Belt stopped. Press Start on the console or tap Resume to carry on.');
+    if (op === 0x04 && run.state === 'paused') beginTicking();
   };
 
   function enterSeg(i) {
@@ -402,11 +417,14 @@
     if (a.idx !== run.idx) {
       const prev = currentSeg(), seg = run.plan.segs[a.idx];
       enterSeg(a.idx);
-      if (run.idx > 0) beep(prev && prev.spd !== seg.spd ? 1320 : 1100, 350);
+      if (prev && (prev.inc !== seg.inc || prev.spd !== seg.spd)) beep(prev.spd !== seg.spd ? 1320 : 1100, 350);
     }
-    // Warning beeps in the last 5 seconds before a change.
-    const left = a.end - run.elapsed, sec = Math.ceil(left);
-    if (left <= 5 && a.idx < run.plan.segs.length - 1 && sec !== run.lastBeepSec) { run.lastBeepSec = sec; beep(880, 90, 0.18); }
+    // Warning beeps in the last 5 seconds before a real change.
+    const nc = nextChange(a.idx);
+    if (nc) {
+      const left = nc.at - run.elapsed, sec = Math.ceil(left);
+      if (left <= 5 && sec !== run.lastBeepSec) { run.lastBeepSec = sec; beep(880, 90, 0.18); }
+    }
     // One sample per second for the summary.
     if (run.elapsed - run.sampleClock >= 1) {
       run.sampleClock = run.elapsed;
@@ -417,39 +435,37 @@
   }
 
   function paintRun() {
-    const plan = run.plan, a = Plan.at(plan, run.elapsed) || { idx: plan.segs.length - 1, start: 0, end: run.elapsed };
-    const seg = plan.segs[a.idx], next = plan.segs[a.idx + 1], T = Plan.totalSec(plan);
-    $('rSeg').textContent = `${seg.label} · ${a.idx + 1} of ${plan.segs.length}`;
-    const liveInc = Treadmill.live.inc;
-    $('rInc').textContent = liveInc != null && Treadmill.connected ? liveInc : seg.inc;
-    $('rIncTarget').textContent = `Target ${seg.inc}`;
-    const liveSpd = Treadmill.live.spd;
-    $('rSpd').textContent = liveSpd != null && Treadmill.connected ? liveSpd.toFixed(1) : seg.spd.toFixed(1);
-    const card = $('spdCard');
-    card.classList.remove('good', 'off');
-    if (liveSpd != null && Treadmill.connected && run.state === 'running') {
+    const plan = run.plan, T = Plan.totalSec(plan);
+    const a = Plan.at(plan, run.elapsed) || { idx: plan.segs.length - 1, start: 0, end: T };
+    const seg = plan.segs[a.idx], nc = nextChange(a.idx);
+    const toNext = nc ? nc.at - run.elapsed : null, soon = toNext != null && toNext <= 10;
+    const live = Treadmill.connected;
+
+    $('rInc').textContent = live && Treadmill.live.inc != null ? Treadmill.live.inc : seg.inc;
+    $('rIncSub').textContent = soon && nc.seg.inc !== seg.inc ? `Next ${nc.seg.inc} in ${Math.ceil(toNext)}` : `Target ${seg.inc}`;
+
+    const liveSpd = Treadmill.live.spd, card = $('spdCard');
+    $('rSpd').textContent = live && liveSpd != null ? liveSpd.toFixed(1) : seg.spd.toFixed(1);
+    card.classList.remove('good', 'off', 'soon');
+    if (soon && nc.seg.spd !== seg.spd) {
+      card.classList.add('soon');
+      $('rSpdSub').textContent = `Set ${nc.seg.spd.toFixed(1)} in ${Math.ceil(toNext)}`;
+    } else if (live && liveSpd != null && run.state === 'running') {
       const on = Math.abs(liveSpd - seg.spd) <= 0.05;
       card.classList.add(on ? 'good' : 'off');
-      $('rSpdTarget').textContent = on ? `On target ${seg.spd.toFixed(1)}` : `Set ${seg.spd.toFixed(1)}`;
-    } else $('rSpdTarget').textContent = `Target ${seg.spd.toFixed(1)}`;
-    const left = a.end - run.elapsed;
-    $('rSegLeft').textContent = fmt(left);
-    $('rTotals').textContent = `${fmt(run.elapsed)} done · ${fmt(T - run.elapsed)} left`;
-    const bar = $('nextBar');
-    if (next) {
-      const parts = [];
-      if (next.inc !== seg.inc) parts.push(`incline ${next.inc}`);
-      if (next.spd !== seg.spd) parts.push(`set ${next.spd.toFixed(1)} mph`);
-      $('nextText').textContent = 'Next: ' + (parts.length ? parts.join(' · ') : 'no change');
-      $('nextIn').textContent = 'in ' + fmt(left);
-      bar.classList.toggle('soon', left <= 10);
-    } else {
-      $('nextText').textContent = 'Last segment';
-      $('nextIn').textContent = fmt(left) + ' to go';
-      bar.classList.remove('soon');
-    }
+      $('rSpdSub').textContent = on ? `On target` : `Set ${seg.spd.toFixed(1)}`;
+    } else $('rSpdSub').textContent = `Target ${seg.spd.toFixed(1)}`;
+
+    let v, sub = '';
+    if (clockMode === 'total') v = T - run.elapsed;
+    else if (clockMode === 'interval') { v = a.end - run.elapsed; sub = `Interval ${a.idx + 1} of ${plan.segs.length}`; }
+    else if (toNext != null) v = toNext;
+    else { v = T - run.elapsed; sub = 'No more changes'; }
+    $('clockLabel').textContent = CLOCK_MODES.find(m => m.k === clockMode).label;
+    $('rClock').textContent = fmt(v);
+    $('rClockSub').textContent = sub || 'Tap to switch';
   }
-  Treadmill.onLive = () => { if (run.plan && run.state !== 'idle' && !$('run').classList.contains('hidden')) paintRun(); };
+  Treadmill.onLive = () => { if (run.plan && (run.state === 'running' || run.state === 'paused')) paintRun(); };
 
   // ---------- Finish and summary ----------
   let summaryText = '';
