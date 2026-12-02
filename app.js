@@ -548,5 +548,6 @@
   // ---------- Start ----------
   window.addEventListener('resize', () => { if (mode === 'custom') renderEditor(); });
   setMode(mode);
+  log('Version 1796179215');
   log(navigator.bluetooth ? 'Ready. Tap Connect, pick a workout, then Load workout.' : 'Bluetooth not available here. Use Chrome on Android.', navigator.bluetooth ? null : 'err');
 })();
