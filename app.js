@@ -105,8 +105,7 @@
     drawProfile($('pvSvg'), p);
   }
 
-  // ---------- Custom editor ----------
-  let edMode = 'inc';
+  // ---------- Custom editor: one row per interval, steppers for incline and speed ----------
   function saveCustom() { store.set('custom', custom); }
   function customCount() {
     if (custom.by === 'total') return Math.max(1, Math.floor((custom.total * 60) / (custom.len * 60)));
@@ -121,60 +120,69 @@
     custom.cols.length = n;
     saveCustom();
   }
-  function edRange() {
-    return edMode === 'inc'
-      ? { min: Treadmill.range.incMin, max: Treadmill.range.incMax, step: Treadmill.range.incStep || 1, color: 'var(--hill)', zero: 0 }
-      : { min: 0.5, max: 8, step: 0.1, color: 'var(--pace)', zero: 0.5 };
+  const r1 = v => Math.round(v * 10) / 10;
+  const clampSpd = v => Math.max(0.5, Math.min(12, r1(v)));
+  const rowInputs = [];  // [{ inc: input, spd: input }] per row, for in-place updates
+
+  function stepper(value, onStep, onType, dec) {
+    const wrap = document.createElement('div'); wrap.className = 'stp';
+    const minus = document.createElement('button'); minus.textContent = '−';
+    const plus = document.createElement('button'); plus.textContent = '+';
+    const inp = document.createElement('input'); inp.type = 'number'; inp.inputMode = 'decimal'; inp.step = dec ? '0.1' : '1';
+    inp.value = dec ? value.toFixed(1) : value;
+    minus.onclick = () => onStep(-1); plus.onclick = () => onStep(1);
+    inp.onchange = () => { const v = parseFloat(inp.value); if (Number.isFinite(v)) onType(v); else onType(null); };
+    inp.onfocus = () => inp.select();
+    wrap.append(minus, inp, plus);
+    return { wrap, inp };
   }
+
+  function showRow(i) {
+    const c = custom.cols[i], f = rowInputs[i];
+    if (f) { f.inc.value = c.inc; f.spd.value = c.spd.toFixed(1); }
+  }
+
   function renderEditor() {
     if (mode !== 'custom') return;
     resizeCols();
-    const r = edRange(), R = r.max - r.min, ed = $('ed'), lb = $('edLabels');
-    ed.innerHTML = ''; lb.innerHTML = '';
-    const zeroB = (r.zero - r.min) / R * 100;
-    custom.cols.forEach(c => {
-      const v = edMode === 'inc' ? c.inc : c.spd;
-      const col = document.createElement('div'); col.className = 'col';
-      const bar = document.createElement('div'); bar.className = 'bar';
-      const h = Math.abs(v - r.zero) / R * 100;
-      bar.style.bottom = (v >= r.zero ? zeroB : zeroB - h) + '%';
-      bar.style.height = Math.max(h, 0.8) + '%';
-      bar.style.background = r.color;
-      if (v < 0) bar.style.opacity = '0.6';
-      col.appendChild(bar); ed.appendChild(col);
-    });
-    if (edMode === 'inc') { const z = document.createElement('div'); z.className = 'zero'; z.style.bottom = zeroB + '%'; ed.appendChild(z); }
-    const wide = ed.clientWidth / custom.cols.length >= 22;
+    const box = $('rows'); box.innerHTML = ''; rowInputs.length = 0;
+    const lenSec = custom.len * 60;
     custom.cols.forEach((c, i) => {
-      const s = document.createElement('span');
-      const v = edMode === 'inc' ? c.inc : c.spd.toFixed(1);
-      s.textContent = (wide || i % Math.ceil(22 / Math.max(1, ed.clientWidth / custom.cols.length)) === 0) ? v : '';
-      lb.appendChild(s);
+      const row = document.createElement('div'); row.className = 'crow';
+      const n = document.createElement('div'); n.className = 'n'; n.textContent = i + 1;
+      n.title = fmt(i * lenSec);
+      const incS = stepper(c.inc,
+        d => { c.inc = clampInc(c.inc + d); showRow(i); saveCustom(); refreshPreview(); },
+        v => { c.inc = v == null ? c.inc : clampInc(v); showRow(i); saveCustom(); refreshPreview(); }, false);
+      const spdS = stepper(c.spd,
+        d => { c.spd = clampSpd(c.spd + d * 0.1); showRow(i); saveCustom(); refreshPreview(); },
+        v => { c.spd = v == null ? c.spd : clampSpd(v); showRow(i); saveCustom(); refreshPreview(); }, true);
+      const fd = document.createElement('button'); fd.className = 'fd'; fd.textContent = '⤓'; fd.title = 'Copy this row down to every row below';
+      fd.onclick = () => { for (let j = i + 1; j < custom.cols.length; j++) custom.cols[j] = { ...c }; saveCustom(); custom.cols.forEach((_, j) => showRow(j)); refreshPreview(); };
+      rowInputs.push({ inc: incS.inp, spd: spdS.inp });
+      row.append(n, incS.wrap, spdS.wrap, fd);
+      box.appendChild(row);
     });
-    const vals = custom.cols.map(c => edMode === 'inc' ? c.inc : c.spd);
-    $('edReadout').textContent = edMode === 'inc'
-      ? `Incline ${r.min} to ${r.max} · drag to paint`
-      : `Speed ${Math.min(...vals).toFixed(1)}–${Math.max(...vals).toFixed(1)} mph · drag to paint`;
+    const n = custom.cols.length;
+    $('rbFrom').max = $('rbTo').max = n;
+    if (!$('rbFrom').value) $('rbFrom').value = 1;
+    if (!$('rbTo').value || +$('rbTo').value > n) $('rbTo').value = n;
     refreshPreview();
   }
-  function paint(e) {
-    const ed = $('ed'), rect = ed.getBoundingClientRect(), r = edRange();
-    const i = Math.floor((e.clientX - rect.left) / rect.width * custom.cols.length);
-    if (i < 0 || i >= custom.cols.length) return;
-    const f = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
-    let v = Math.round((r.min + f * (r.max - r.min)) / r.step) * r.step;
-    v = Math.round(v * 10) / 10;
-    if (edMode === 'inc') custom.cols[i].inc = v; else custom.cols[i].spd = v;
-    renderEditor();
-  }
-  let painting = false;
-  $('ed').addEventListener('pointerdown', e => { painting = true; $('ed').setPointerCapture(e.pointerId); paint(e); });
-  $('ed').addEventListener('pointermove', e => { if (painting) paint(e); });
-  ['pointerup', 'pointercancel'].forEach(ev => $('ed').addEventListener(ev, () => { if (painting) { painting = false; saveCustom(); } }));
 
-  function setEdMode(m) { edMode = m; $('eInc').classList.toggle('on', m === 'inc'); $('eSpd').classList.toggle('on', m === 'spd'); renderEditor(); }
-  $('eInc').onclick = () => setEdMode('inc');
-  $('eSpd').onclick = () => setEdMode('spd');
+  $('rbApply').onclick = () => {
+    const n = custom.cols.length;
+    let from = parseInt($('rbFrom').value, 10), to = parseInt($('rbTo').value, 10);
+    if (!Number.isFinite(from)) from = 1; if (!Number.isFinite(to)) to = n;
+    from = Math.max(1, Math.min(n, from)); to = Math.max(from, Math.min(n, to));
+    const inc = parseFloat($('rbInc').value), spd = parseFloat($('rbSpd').value);
+    for (let i = from - 1; i < to; i++) {
+      if (Number.isFinite(inc)) custom.cols[i].inc = clampInc(inc);
+      if (Number.isFinite(spd)) custom.cols[i].spd = clampSpd(spd);
+      showRow(i);
+    }
+    saveCustom(); refreshPreview();
+  };
 
   $('cLen').value = String(custom.len);
   $('cBy').value = custom.by;
@@ -191,15 +199,8 @@
   $('cTotal').oninput = e => { const v = parseFloat(e.target.value); if (v > 0) { custom.total = v; renderEditor(); } };
 
   $('fillAlt').onclick = () => {
-    custom.cols.forEach((c, i) => { if (edMode === 'inc') c.inc = i % 2 ? 15 : 6; else c.spd = i % 2 ? 3.4 : 3.0; });
-    saveCustom(); renderEditor();
-  };
-  $('fillAll').onclick = () => {
-    const label = edMode === 'inc' ? 'Incline for every interval' : 'Speed (mph) for every interval';
-    const v = parseFloat(prompt(label, edMode === 'inc' ? '6' : '3.0'));
-    if (!Number.isFinite(v)) return;
-    custom.cols.forEach(c => { if (edMode === 'inc') c.inc = clampInc(v); else c.spd = Math.max(0.5, Math.min(12, Math.round(v * 10) / 10)); });
-    saveCustom(); renderEditor();
+    custom.cols.forEach((c, i) => { c.inc = i % 2 ? 15 : 6; });
+    saveCustom(); custom.cols.forEach((_, j) => showRow(j)); refreshPreview();
   };
 
   // ---------- Templates (stored on this device for now) ----------

@@ -65,6 +65,16 @@
   #log { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; max-height:240px; overflow:auto; white-space:pre-wrap; color:#c4ccd6; margin-top:8px; }
   .ok { color:var(--good); } .err { color:var(--bad); } .note { color:var(--warn); }
   input[type=range] { padding:0; }
+  .rangebar { background:var(--card2); border-radius:12px; padding:10px; margin-bottom:10px; }
+  .rb-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:6px; }
+  .rowhead, .crow { display:grid; grid-template-columns:44px 1fr 1fr 44px; gap:8px; align-items:center; }
+  .rowhead { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.06em; padding:0 2px 4px; }
+  .crow { padding:5px 0; border-top:1px solid var(--line); }
+  .crow .n { color:var(--dim); font-variant-numeric:tabular-nums; text-align:center; }
+  .stp { display:flex; align-items:stretch; background:#0d1014; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .stp button { border:0; border-radius:0; background:var(--card2); width:46px; min-height:46px; padding:0; font-size:22px; }
+  .stp input { border:0; border-radius:0; text-align:center; padding:0; min-width:0; flex:1; font-size:18px; font-weight:600; background:transparent; }
+  .crow .fd { padding:0; min-height:46px; font-size:18px; }
   #pvSvg, #rdSvg { height:200px; }
   /* Workout in progress: fill the screen, graph takes whatever is left */
   body.running { padding:10px 10px 8px; height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
@@ -135,16 +145,18 @@
       <div class="field" id="cCountWrap"><label>Number of intervals</label><input id="cCount" type="number" min="1" max="90" step="1"></div>
       <div class="field hidden" id="cTotalWrap"><label>Total time (min)</label><input id="cTotal" type="number" min="1" max="120" step="1"></div>
     </div>
-    <div class="row" style="justify-content:space-between; margin-bottom:8px">
-      <div class="tabs" style="margin:0; width:220px"><button id="eInc" class="on">Incline</button><button id="eSpd">Speed</button></div>
-      <span id="edReadout" class="muted"></span>
+    <div class="rangebar">
+      <div class="label">Set a range of intervals</div>
+      <div class="rb-grid">
+        <div class="field"><label>From</label><input id="rbFrom" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div class="field"><label>To</label><input id="rbTo" type="number" min="1" step="1" inputmode="numeric"></div>
+        <div class="field"><label>Incline</label><input id="rbInc" type="number" step="1" inputmode="numeric" placeholder="keep"></div>
+        <div class="field"><label>Speed</label><input id="rbSpd" type="number" step="0.1" inputmode="decimal" placeholder="keep"></div>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="small primary" id="rbApply">Apply to range</button><button class="small" id="fillAlt">Alternate easy/hard</button></div>
     </div>
-    <div id="ed"></div>
-    <div id="edLabels"></div>
-    <div class="row" style="margin:10px 0">
-      <button class="small" id="fillAlt">Alternate easy/hard</button>
-      <button class="small" id="fillAll">Set all to…</button>
-    </div>
+    <div class="rowhead"><span>#</span><span>Incline</span><span>Speed (mph)</span><span></span></div>
+    <div id="rows"></div>
     <div class="label" style="margin-top:6px">Templates</div>
     <div class="row" style="margin:8px 0">
       <input id="tplName" type="text" placeholder="Saturday hills" style="flex:1; min-width:150px">
