@@ -400,7 +400,14 @@
       beginTicking();
     });
   }
-  $('btnStart').onclick = startOrResume;
+  let worn = store.get('worn', { pack: 0, ankle: 0 });
+  $('wPack').value = worn.pack; $('wAnkle').value = worn.ankle;
+  const readWorn = () => {
+    worn = { pack: Math.max(0, parseFloat($('wPack').value) || 0), ankle: Math.max(0, parseFloat($('wAnkle').value) || 0) };
+    store.set('worn', worn);
+  };
+  $('wPack').onchange = $('wAnkle').onchange = readWorn;
+  $('btnStart').onclick = () => { readWorn(); run.worn = { ...worn }; startOrResume(); };
   $('btnResume').onclick = startOrResume;
   $('btnEndWorkout').onclick = () => finish();
   $('btnManualPause').onclick = () => pause('Timer paused');
@@ -519,6 +526,7 @@
       ['Avg speed', avgSpd != null ? avgSpd.toFixed(1) + ' mph' : '–'],
       ['Avg incline', avgInc != null ? avgInc.toFixed(1) : '–'],
       ['Est. exercise cal', cal + ' (Cardio)'],
+      ['Weight worn', run.worn && (run.worn.pack || run.worn.ankle) ? `${run.worn.pack} lb pack, ${run.worn.ankle} lb ankle` : 'None'],
     ];
     $('sumGrid').innerHTML = '';
     rows.forEach(([k, v]) => {
@@ -534,11 +542,12 @@
       `Start ${tm(run.startedAt)}, finish ${tm(run.finishedAt)}, duration ${fmt(dur)}`,
       `Distance ${rows[2][1]}, avg speed ${rows[3][1]}, avg incline ${rows[4][1]}`,
       `Planned: ${plan.segs.map(s => `${s.inc}@${s.spd.toFixed(1)}×${fmt(s.dur)}`).join(', ')}`,
+      `Weight worn: pack ${run.worn ? run.worn.pack : 0} lb, ankle weights ${run.worn ? run.worn.ankle : 0} lb`,
       `Satisfaction ${$('sat').value}/10`,
       $('sumNotes').value.trim() ? `Notes: ${$('sumNotes').value.trim()}` : '',
     ].filter(Boolean).join('\n');
     const hist = store.get('history', []);
-    hist.unshift({ date, name: plan.name, dur, distM, avgSpd, avgInc, start: run.startedAt, finish: run.finishedAt });
+    hist.unshift({ date, name: plan.name, worn: run.worn || null, dur, distM, avgSpd, avgInc, start: run.startedAt, finish: run.finishedAt });
     store.set('history', hist.slice(0, 50));
   }
   $('sat').oninput = e => { $('satOut').textContent = e.target.value; };
@@ -548,6 +557,6 @@
   // ---------- Start ----------
   window.addEventListener('resize', () => { if (mode === 'custom') renderEditor(); });
   setMode(mode);
-  log('Version 1796179215');
+  log('Version 1796179803');
   log(navigator.bluetooth ? 'Ready. Tap Connect, pick a workout, then Load workout.' : 'Bluetooth not available here. Use Chrome on Android.', navigator.bluetooth ? null : 'err');
 })();
