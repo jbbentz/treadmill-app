@@ -65,6 +65,10 @@
   #log { font:12px/1.45 ui-monospace,Menlo,Consolas,monospace; max-height:240px; overflow:auto; white-space:pre-wrap; color:#c4ccd6; margin-top:8px; }
   .ok { color:var(--good); } .err { color:var(--bad); } .note { color:var(--warn); }
   input[type=range] { padding:0; }
+  .pill.warnpill { background:rgba(245,184,74,.16); color:var(--warn); border:0; padding:6px 12px; font-family:inherit; cursor:pointer; }
+  .savemsg { min-height:22px; margin:0 0 10px; font-size:16px; }
+  .savemsg.ok { color:var(--good); } .savemsg.bad { color:var(--bad); } .savemsg.warn { color:var(--warn); }
+  .okc { color:var(--good); }
   .rangebar { background:var(--card2); border-radius:12px; padding:10px; margin-bottom:10px; }
   .rb-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:6px; }
   .rowhead, .crow { display:grid; grid-template-columns:44px 1fr 1fr 44px; gap:8px; align-items:center; }
@@ -98,6 +102,7 @@
 <body>
 <header>
   <h1>Treadmill</h1>
+  <button id="syncPill" class="pill warnpill hidden"></button>
   <span id="connPill" class="pill">Not connected</span>
   <button id="btnConnect" class="small primary">Connect</button>
 </header>
@@ -173,6 +178,15 @@
     <svg id="pvSvg" class="profile"></svg>
   </div>
   <button id="btnLoad" class="primary" style="width:100%; padding:16px">Load workout</button>
+  <details class="card" style="margin-top:12px">
+    <summary>Cloud save and backup</summary>
+    <div id="cloudStatus" class="muted" style="margin:8px 0"></div>
+    <div class="field"><label>Publishable key</label><input id="cfgKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="paste once"></div>
+    <div class="field" style="margin-top:8px"><label>Access code</label><input id="cfgToken" type="password" autocomplete="off" placeholder="paste once"></div>
+    <div class="row" style="margin-top:8px"><button class="small primary" id="cfgSave">Save on this phone</button><button class="small" id="cfgClear">Remove</button><span id="cfgMsg" class="muted"></span></div>
+    <div class="label" style="margin-top:14px">Backup</div>
+    <div class="row" style="margin-top:6px"><button class="small" id="btnExport">Copy JSON export</button><span id="exportMsg" class="muted"></span></div>
+  </details>
 </section>
 
 <!-- ============ RUN ============ -->
@@ -228,8 +242,10 @@
     <div class="field"><label>Satisfaction: <span id="satOut">7</span> / 10</label><input id="sat" type="range" min="1" max="10" step="1" value="7"></div>
     <div class="field" style="margin-top:10px"><label>Notes</label><input id="sumNotes" type="text" placeholder="Felt strong on cycle 2"></div>
   </div>
+  <div id="saveMsg" class="savemsg"></div>
   <div class="row">
-    <button id="btnCopySum" class="primary" style="flex:1">Copy summary</button>
+    <button id="btnSave" class="primary" style="flex:2; padding:16px">Save workout</button>
+    <button id="btnCopySum" style="flex:1">Copy summary</button>
     <button id="btnNew" style="flex:1">New workout</button>
   </div>
   <div id="copyMsg" class="muted" style="margin-top:6px"></div>
@@ -243,8 +259,9 @@
 
 <div id="countdown" class="hidden"></div>
 
-<script src="plan.js?v=1796179803"></script>
-<script src="ble.js?v=1796179803"></script>
-<script src="app.js?v=1796179803"></script>
+<script src="plan.js?v=1796222070"></script>
+<script src="ble.js?v=1796222070"></script>
+<script src="sync.js?v=1796222070"></script>
+<script src="app.js?v=1796222070"></script>
 </body>
 </html>

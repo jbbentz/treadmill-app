@@ -320,7 +320,9 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && run.state !== 'idle') keepAwake(); });
 
   // ---------- Run engine ----------
-  const run = { state: 'idle', plan: null, elapsed: 0, last: 0, idx: -1, timer: null, prof: null, samples: [], startedAt: null, finishedAt: null, distStart: null, lastBeepSec: null, sampleClock: 0 };
+  const run = { state: 'idle', plan: null, elapsed: 0, last: 0, idx: -1, timer: null, prof: null, samples: [], startedAt: null, finishedAt: null, distStart: null, lastBeepSec: null, sampleClock: 0, sid: null, hardSec: 0, pausedSec: 0, pauseStart: null, draftId: null };
+  const HARD_INC = 8;  // same threshold as planner_settings.treadmill_hiit_min_incline
+  const newId = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
   function currentSeg() { return run.plan && run.idx >= 0 ? run.plan.segs[run.idx] : null; }
 
   function show(id) {
@@ -368,7 +370,7 @@
   $('btnLoad').onclick = () => {
     const plan = buildPlan();
     if (!plan.segs.length) { alert('This workout has no segments. Check the settings.'); return; }
-    Object.assign(run, { plan, state: 'ready', elapsed: 0, idx: -1, samples: [], startedAt: null, finishedAt: null, lastBeepSec: null, sampleClock: 0 });
+    Object.assign(run, { plan, state: 'ready', elapsed: 0, idx: -1, samples: [], startedAt: null, finishedAt: null, lastBeepSec: null, sampleClock: 0, sid: null, hardSec: 0, pausedSec: 0, pauseStart: null, draftId: null });
     const st = Plan.stats(plan);
     $('rdName').textContent = plan.name;
     $('rdStats').textContent = `${fmt(st.total)} · ${st.segments} segments · avg incline ${st.avgInc}` + (Treadmill.connected ? '' : ' · not connected, timer only');
@@ -396,7 +398,7 @@
     const resuming = run.state === 'paused';
     countdown(3, () => {
       if (Treadmill.connected) Treadmill.start();
-      if (!resuming) { run.startedAt = new Date(); run.distStart = Treadmill.live.dist; }
+      if (!resuming) { run.startedAt = new Date(); run.distStart = Treadmill.live.dist; run.sid = newId(); }
       beginTicking();
     });
   }
@@ -415,6 +417,7 @@
   Treadmill.onStartRefused = () => { $('runMsg').textContent = 'The treadmill would not start the belt. Press Start on the console; the workout keeps running.'; };
 
   function beginTicking() {
+    if (run.pauseStart) { run.pausedSec += (Date.now() - run.pauseStart) / 1000; run.pauseStart = null; }
     run.state = 'running'; run.last = performance.now(); setView();
     clearInterval(run.timer); run.timer = setInterval(tick, 200);
     tick();
@@ -422,7 +425,7 @@
   function pause(msg) {
     if (run.state !== 'running') return;
     tick();
-    run.state = 'paused'; clearInterval(run.timer); setView();
+    run.state = 'paused'; run.pauseStart = Date.now(); clearInterval(run.timer); setView();
     $('pausedMsg').textContent = msg || 'Paused';
   }
 
@@ -442,7 +445,12 @@
   function tick() {
     if (run.state !== 'running') return;
     const now = performance.now();
-    run.elapsed += (now - run.last) / 1000; run.last = now;
+    const dt = (now - run.last) / 1000;
+    run.elapsed += dt; run.last = now;
+    // Time actually spent at hard incline (belt running only; pauses never reach this line).
+    const cs = currentSeg() || run.plan.segs[0];
+    const effInc = Treadmill.connected && Treadmill.live.inc != null ? Treadmill.live.inc : cs.inc;
+    if (effInc >= HARD_INC) run.hardSec += dt;
     const a = Plan.at(run.plan, run.elapsed);
     if (!a) { finish(); return; }
     if (a.idx !== run.idx) {
@@ -499,64 +507,185 @@
   Treadmill.onLive = () => { if (run.plan && (run.state === 'running' || run.state === 'paused')) paintRun(); };
 
   // ---------- Finish and summary ----------
-  let summaryText = '';
+  let summaryText = () => '';
   function finish() {
     clearInterval(run.timer);
     const wasActive = run.state === 'running' || run.state === 'paused';
-    run.state = 'done'; run.finishedAt = new Date();
+    run.finishedAt = run.state === 'paused' && run.pauseStart ? new Date(run.pauseStart) : new Date();
+    run.state = 'done';
     if (wasActive && $('autoStop').checked && Treadmill.connected) Treadmill.stop();
     beep(660, 200); setTimeout(() => beep(990, 400), 220);
     renderSummary();
     show('done');
   }
 
+  // ISO timestamp with the local UTC offset, for example 2026-12-01T14:39:05-05:00
+  function isoLocal(d) {
+    const p = n => String(Math.abs(n)).padStart(2, '0'), off = -d.getTimezoneOffset();
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+      `${off >= 0 ? '+' : '-'}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`;
+  }
+  const round1 = v => Math.round(v * 10) / 10, round2 = v => Math.round(v * 100) / 100;
+
+  // Time-weighted planned incline over the time actually run (used when the treadmill reported no incline).
+  function plannedAvgInc(plan, upTo) {
+    let t = 0, sum = 0;
+    for (const s of plan.segs) { const d = Math.max(0, Math.min(s.dur, upTo - t)); sum += s.inc * d; t += s.dur; if (t >= upTo) break; }
+    return upTo > 0 ? sum / upTo : plan.segs[0].inc;
+  }
+
   function renderSummary() {
     const plan = run.plan, dur = Math.round(run.elapsed);
     const spdS = run.samples.map(s => s.spd).filter(v => v != null && v > 0);
     const incS = run.samples.map(s => s.inc).filter(v => v != null);
-    const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
-    const avgSpd = avg(spdS), avgInc = avg(incS);
+    const avg = x => x.length ? x.reduce((p, q) => p + q, 0) / x.length : null;
+    const avgSpd = avg(spdS);                              // speed as reported by the treadmill, sampled once a second
+    const avgInc = incS.length ? avg(incS) : plannedAvgInc(plan, run.elapsed);
     const distM = Treadmill.live.dist != null && run.distStart != null ? Treadmill.live.dist - run.distStart : null;
-    const cal = Math.round(dur / 60 * 7 * 1.065);  // Cardio: 7 cal/min plus about 6.5% afterburn
+    const cal = Math.round(dur / 60 * 7 * 1.065);          // app's own estimate: 7 cal/min plus 6.5%, whatever the type
+    const hardMin = run.hardSec / 60;
+    const w = run.worn || { pack: 0, ankle: 0 };
     const tm = d => d ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '–';
+    const date = (run.startedAt || new Date()).toLocaleDateString('en-CA');
+
     $('sumHead').textContent = `${plan.name} · ${fmt(dur)}`;
     const rows = [
       ['Start', tm(run.startedAt)], ['Finish', tm(run.finishedAt)],
       ['Distance', distM != null ? (distM / 1609.344).toFixed(2) + ' mi' : '–'],
       ['Avg speed', avgSpd != null ? avgSpd.toFixed(1) + ' mph' : '–'],
-      ['Avg incline', avgInc != null ? avgInc.toFixed(1) : '–'],
-      ['Est. exercise cal', cal + ' (Cardio)'],
-      ['Weight worn', run.worn && (run.worn.pack || run.worn.ankle) ? `${run.worn.pack} lb pack, ${run.worn.ankle} lb ankle` : 'None'],
+      ['Avg incline', avgInc.toFixed(1)],
+      [`At ${HARD_INC}%+ incline`, fmt(run.hardSec)],
+      ['Exercise cal', cal + ' (estimate)'],
+      ['Weight worn', w.pack || w.ankle ? `${w.pack} lb pack, ${w.ankle} lb ankle` : 'None'],
     ];
     $('sumGrid').innerHTML = '';
+    const calEl = [];
     rows.forEach(([k, v]) => {
       const d = document.createElement('div'); d.className = 'stat';
       d.innerHTML = `<div class="label"></div><div style="font-size:20px;font-weight:700"></div>`;
       d.children[0].textContent = k; d.children[1].textContent = v;
+      if (k === 'Exercise cal') calEl.push(d);
       $('sumGrid').appendChild(d);
     });
-    const date = (run.startedAt || new Date()).toLocaleDateString('en-CA');
-    summaryText = () => [
-      `Treadmill workout ${date}`,
-      `Workout: ${plan.name} (${plan.mode})`,
-      `Start ${tm(run.startedAt)}, finish ${tm(run.finishedAt)}, duration ${fmt(dur)}`,
-      `Distance ${rows[2][1]}, avg speed ${rows[3][1]}, avg incline ${rows[4][1]}`,
-      `Planned: ${plan.segs.map(s => `${s.inc}@${s.spd.toFixed(1)}×${fmt(s.dur)}`).join(', ')}`,
-      `Weight worn: pack ${run.worn ? run.worn.pack : 0} lb, ankle weights ${run.worn ? run.worn.ankle : 0} lb`,
-      `Satisfaction ${$('sat').value}/10`,
-      $('sumNotes').value.trim() ? `Notes: ${$('sumNotes').value.trim()}` : '',
-    ].filter(Boolean).join('\n');
-    const hist = store.get('history', []);
-    hist.unshift({ date, name: plan.name, worn: run.worn || null, dur, distM, avgSpd, avgInc, start: run.startedAt, finish: run.finishedAt });
-    store.set('history', hist.slice(0, 50));
+    run.calCard = calEl[0];
+
+    const base = {
+      client_session_id: run.sid,
+      name: plan.name,
+      started_at: isoLocal(run.startedAt),
+      finished_at: isoLocal(run.finishedAt),
+      avg_incline_pct: Math.max(-6, Math.min(15, round1(avgInc))),
+      pack_lbs: Math.max(0, Math.min(100, w.pack)),
+      ankle_lbs: Math.max(0, w.ankle),
+      hard_minutes: round1(hardMin),
+      interval_plan: plan.segs.map(s => ({ minutes: round2(s.dur / 60), incline: s.inc, speed_hint: s.spd })),
+      est_cal_physics: cal,
+      location: 'Home',
+    };
+    if (avgSpd != null) base.avg_speed_mph = Math.min(12, round1(avgSpd));
+    if (distM != null && distM >= 0) base.distance_mi = round2(distM / 1609.344);
+    run.payload = base;
+    run.pausedNote = run.pausedSec >= 30 ? `Paused about ${Math.round(run.pausedSec / 60)} min (not counted in the workout time).` : '';
+
+    summaryText = () => {
+      const e = run.draftId && Cloud.find(run.draftId), sv = e && e.sync && e.sync.status === 'saved' ? e.sync : null;
+      return [
+        `Treadmill workout ${date}`,
+        `Workout: ${plan.name} (${plan.mode})`,
+        `Start ${tm(run.startedAt)}, finish ${tm(run.finishedAt)}, duration ${fmt(dur)}`,
+        `Distance ${rows[2][1]}, avg speed ${rows[3][1]}, avg incline ${rows[4][1]}, time at ${HARD_INC}%+ ${rows[5][1]}`,
+        `Planned: ${plan.segs.map(s => `${s.inc}@${s.spd.toFixed(1)}×${fmt(s.dur)}`).join(', ')}`,
+        `Weight worn: pack ${w.pack} lb, ankle weights ${w.ankle} lb`,
+        `Satisfaction ${$('sat').value}/10`,
+        $('sumNotes').value.trim() ? `Notes: ${$('sumNotes').value.trim()}` : '',
+        sv ? `Saved to Supabase: workout ${sv.workout_id}, ${sv.type}, ${sv.exercise_cal} cal` : '',
+      ].filter(Boolean).join('\n');
+    };
+
+    // Keep the finished session on the phone right away, as a draft, so closing the page never loses it.
+    if (run.elapsed >= 60 && run.sid) {
+      run.draftId = run.sid;
+      Cloud.add({ id: run.sid, date, name: plan.name, savedAt: new Date().toISOString(), payload: base, sync: { status: 'draft' } });
+      $('btnSave').classList.remove('hidden');
+      showSaveState();
+    } else {
+      run.draftId = null;
+      $('btnSave').classList.add('hidden');
+      setSaveMsg('Under a minute, so nothing was saved.');
+    }
+    $('sat').value = 7; $('satOut').textContent = '7'; $('sumNotes').value = '';
   }
+
+  function setSaveMsg(t, cls) { const el = $('saveMsg'); el.textContent = t; el.className = 'savemsg' + (cls ? ' ' + cls : ''); }
+
+  // Show where the current session stands, and swap in the database's calorie number once saved.
+  function showSaveState() {
+    const e = run.draftId && Cloud.find(run.draftId);
+    if (!e) return;
+    const s = e.sync || {};
+    if (s.status === 'saved') {
+      setSaveMsg(`Saved · ${s.type} · ${s.exercise_cal} cal${s.duplicate ? ' (was already saved)' : ''}`, 'ok');
+      $('btnSave').classList.add('hidden');
+      if (run.calCard) { run.calCard.children[0].textContent = `Exercise cal (${s.type})`; run.calCard.children[1].textContent = s.exercise_cal + ' (logged)'; run.calCard.classList.add('good'); }
+    } else if (s.status === 'error') setSaveMsg('Not saved: ' + s.error, 'bad');
+    else if (s.status === 'pending') setSaveMsg(Cloud.configured() ? `Waiting to save${s.error ? ' (' + s.error + ')' : ''}. It retries automatically.` : 'Cloud save is not set up. Open Cloud save on the setup screen. The workout is kept on this phone.', 'warn');
+    else setSaveMsg('Rate it, then tap Save workout.');
+  }
+
+  // Commit the session with the rating and notes, then try to save it.
+  async function commitAndSave() {
+    if (!run.draftId) return;
+    const sat = parseInt($('sat').value, 10), notes = [$('sumNotes').value.trim(), run.pausedNote].filter(Boolean).join(' ');
+    Cloud.update(run.draftId, e => {
+      if (e.sync.status !== 'draft') return;
+      e.payload.satisfaction_pct = sat * 10;
+      if (notes) e.payload.notes = notes;
+      e.sync.status = 'pending';
+    });
+    setSaveMsg('Saving…');
+    await Cloud.flush(true);
+    showSaveState();
+  }
+  $('btnSave').onclick = commitAndSave;
   $('sat').oninput = e => { $('satOut').textContent = e.target.value; };
-  $('btnCopySum').onclick = () => copyText(summaryText(), $('copyMsg'), 'Summary copied. Paste it to Claude to log it.');
-  $('btnNew').onclick = () => { run.state = 'idle'; show('setup'); };
+  $('btnCopySum').onclick = () => copyText(summaryText(), $('copyMsg'), 'Summary copied. Paste it to Claude if you need it logged by hand.');
+  $('btnNew').onclick = () => {
+    const e = run.draftId && Cloud.find(run.draftId);
+    if (e && e.sync.status === 'draft') commitAndSave();  // leaving the summary saves it with the rating shown
+    run.state = 'idle'; show('setup');
+  };
+
+  // ---------- Cloud save: settings, badge, backup ----------
+  function refreshCloudUi() {
+    const n = Cloud.unsynced(), pill = $('syncPill');
+    pill.classList.toggle('hidden', n === 0);
+    pill.textContent = n === 1 ? '1 unsynced' : n + ' unsynced';
+    $('cloudStatus').textContent = Cloud.configured() ? 'Set up on this phone.' : 'Not set up. Enter the publishable key and your access code below.';
+    $('cloudStatus').className = 'muted ' + (Cloud.configured() ? 'okc' : '');
+  }
+  Cloud.onChange = refreshCloudUi;
+  Cloud.onLog = log;
+  $('cfgSave').onclick = () => {
+    Cloud.setConfig({ key: $('cfgKey').value, token: $('cfgToken').value });
+    $('cfgKey').value = ''; $('cfgToken').value = '';
+    $('cfgMsg').textContent = 'Saved on this phone only.';
+    setTimeout(() => { $('cfgMsg').textContent = ''; }, 3000);
+    Cloud.flush(true).then(() => { refreshCloudUi(); if (run.draftId) showSaveState(); });
+  };
+  $('cfgClear').onclick = () => { if (confirm('Remove the access code and key from this phone?')) Cloud.clearConfig(); };
+  $('syncPill').onclick = () => Cloud.flush(true).then(() => { refreshCloudUi(); if (run.draftId) showSaveState(); });
+  $('btnExport').onclick = () => copyText(Cloud.exportJson(), $('exportMsg'), `Copied ${Cloud.history().length} sessions as JSON.`);
+
+  // Keep trying quietly: on open, when the phone comes back online, and every minute.
+  const quietFlush = () => { if (Cloud.unsynced()) Cloud.flush(false).then(() => { refreshCloudUi(); if (run.draftId && !$('done').classList.contains('hidden')) showSaveState(); }); };
+  window.addEventListener('online', quietFlush);
+  setInterval(quietFlush, 60000);
 
   // ---------- Start ----------
   window.addEventListener('resize', () => { if (mode === 'custom') renderEditor(); });
   setMode(mode);
-  log('Version 1796179803');
+  Cloud.commitDrafts();   // anything finished but never saved last time goes into the queue
+  refreshCloudUi(); quietFlush();
+  log('Version 1796222070');
   log(navigator.bluetooth ? 'Ready. Tap Connect, pick a workout, then Load workout.' : 'Bluetooth not available here. Use Chrome on Android.', navigator.bluetooth ? null : 'err');
 })();
