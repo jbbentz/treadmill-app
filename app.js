@@ -691,6 +691,6 @@
   setMode(mode);
   Cloud.commitDrafts();   // anything finished but never saved last time goes into the queue
   refreshCloudUi(); quietFlush();
-  log('Version 1796222374');
+  log('Version 1796222950');
   log(navigator.bluetooth ? 'Ready. Tap Connect, pick a workout, then Load workout.' : 'Bluetooth not available here. Use Chrome on Android.', navigator.bluetooth ? null : 'err');
 })();

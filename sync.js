@@ -51,6 +51,14 @@ const Cloud = (() => {
     return n;
   };
 
+  // Old-style keys are JWTs (start with eyJ) and go in both headers. New sb_publishable_ keys are not JWTs:
+  // they go in the apikey header only, and sending them as a Bearer token makes Supabase reject the call.
+  function authHeaders(key) {
+    const h = { apikey: key, 'Content-Type': 'application/json' };
+    if (/^eyJ/.test(key)) h.Authorization = 'Bearer ' + key;
+    return h;
+  }
+
   async function post(payload) {
     const c = api.config();
     if (!c.key || !c.token) throw { kind: 'config', message: 'Cloud save is not set up on this phone' };
@@ -58,7 +66,7 @@ const Cloud = (() => {
     try {
       res = await fetch(ENDPOINT, {
         method: 'POST',
-        headers: { apikey: c.key, Authorization: 'Bearer ' + c.key, 'Content-Type': 'application/json' },
+        headers: authHeaders(c.key),
         body: JSON.stringify({ p_token: c.token, p: payload }),
       });
     } catch (e) { throw { kind: 'network', message: 'No connection' }; }
@@ -107,7 +115,7 @@ const Cloud = (() => {
       if (e.kind === 'network') return { ok: false, text: 'No connection. Try again with signal.' };
       if (e.kind === 'auth') return { ok: false, text: 'The database rejected the access code.' };
       if (/required/i.test(e.message)) return { ok: true, text: 'Connected. The key and access code are accepted.' };
-      if (/api key|jwt|apikey/i.test(e.message)) return { ok: false, text: 'The publishable key was rejected.' };
+      if (/api key|jwt|apikey/i.test(e.message)) return { ok: false, text: 'The publishable key was rejected (' + e.message + ').' };
       return { ok: false, text: 'Reached the database, but it said: ' + e.message };
     }
   };
