@@ -674,6 +674,11 @@
   };
   $('cfgClear').onclick = () => { if (confirm('Remove the access code and key from this phone?')) Cloud.clearConfig(); };
   $('syncPill').onclick = () => Cloud.flush(true).then(() => { refreshCloudUi(); if (run.draftId) showSaveState(); });
+  $('cfgTest').onclick = async () => {
+    $('cfgMsg').textContent = 'Testing…'; $('cfgMsg').className = 'muted';
+    const r = await Cloud.test();
+    $('cfgMsg').textContent = r.text; $('cfgMsg').className = r.ok ? 'okc' : 'errc';
+  };
   $('btnExport').onclick = () => copyText(Cloud.exportJson(), $('exportMsg'), `Copied ${Cloud.history().length} sessions as JSON.`);
 
   // Keep trying quietly: on open, when the phone comes back online, and every minute.
@@ -686,6 +691,6 @@
   setMode(mode);
   Cloud.commitDrafts();   // anything finished but never saved last time goes into the queue
   refreshCloudUi(); quietFlush();
-  log('Version 1796222070');
+  log('Version 1796222374');
   log(navigator.bluetooth ? 'Ready. Tap Connect, pick a workout, then Load workout.' : 'Bluetooth not available here. Use Chrome on Android.', navigator.bluetooth ? null : 'err');
 })();

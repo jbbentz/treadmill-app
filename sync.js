@@ -98,6 +98,20 @@ const Cloud = (() => {
     return flushing;
   };
 
+  // Check the key and access code without saving anything: send an empty payload. The database checks the
+  // access code first, so a valid code gets a "required" complaint back and nothing is written.
+  api.test = async () => {
+    try { await post({}); return { ok: false, text: 'Unexpected reply from the database. Nothing was saved, but check with Claude.' }; }
+    catch (e) {
+      if (e.kind === 'config') return { ok: false, text: 'Enter the publishable key and access code first.' };
+      if (e.kind === 'network') return { ok: false, text: 'No connection. Try again with signal.' };
+      if (e.kind === 'auth') return { ok: false, text: 'The database rejected the access code.' };
+      if (/required/i.test(e.message)) return { ok: true, text: 'Connected. The key and access code are accepted.' };
+      if (/api key|jwt|apikey/i.test(e.message)) return { ok: false, text: 'The publishable key was rejected.' };
+      return { ok: false, text: 'Reached the database, but it said: ' + e.message };
+    }
+  };
+
   api.exportJson = () => JSON.stringify({ exported_at: new Date().toISOString(), sessions: api.history() }, null, 1);
 
   return api;

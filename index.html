@@ -68,7 +68,7 @@
   .pill.warnpill { background:rgba(245,184,74,.16); color:var(--warn); border:0; padding:6px 12px; font-family:inherit; cursor:pointer; }
   .savemsg { min-height:22px; margin:0 0 10px; font-size:16px; }
   .savemsg.ok { color:var(--good); } .savemsg.bad { color:var(--bad); } .savemsg.warn { color:var(--warn); }
-  .okc { color:var(--good); }
+  .okc { color:var(--good); } .errc { color:var(--bad); }
   .rangebar { background:var(--card2); border-radius:12px; padding:10px; margin-bottom:10px; }
   .rb-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-top:6px; }
   .rowhead, .crow { display:grid; grid-template-columns:44px 1fr 1fr 44px; gap:8px; align-items:center; }
@@ -183,7 +183,7 @@
     <div id="cloudStatus" class="muted" style="margin:8px 0"></div>
     <div class="field"><label>Publishable key</label><input id="cfgKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="paste once"></div>
     <div class="field" style="margin-top:8px"><label>Access code</label><input id="cfgToken" type="password" autocomplete="off" placeholder="paste once"></div>
-    <div class="row" style="margin-top:8px"><button class="small primary" id="cfgSave">Save on this phone</button><button class="small" id="cfgClear">Remove</button><span id="cfgMsg" class="muted"></span></div>
+    <div class="row" style="margin-top:8px"><button class="small primary" id="cfgSave">Save on this phone</button><button class="small" id="cfgTest">Test connection</button><button class="small" id="cfgClear">Remove</button><span id="cfgMsg" class="muted"></span></div>
     <div class="label" style="margin-top:14px">Backup</div>
     <div class="row" style="margin-top:6px"><button class="small" id="btnExport">Copy JSON export</button><span id="exportMsg" class="muted"></span></div>
   </details>
@@ -259,9 +259,9 @@
 
 <div id="countdown" class="hidden"></div>
 
-<script src="plan.js?v=1796222070"></script>
-<script src="ble.js?v=1796222070"></script>
-<script src="sync.js?v=1796222070"></script>
-<script src="app.js?v=1796222070"></script>
+<script src="plan.js?v=1796222374"></script>
+<script src="ble.js?v=1796222374"></script>
+<script src="sync.js?v=1796222374"></script>
+<script src="app.js?v=1796222374"></script>
 </body>
 </html>
